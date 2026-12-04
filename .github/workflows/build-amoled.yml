@@ -172,7 +172,7 @@ jobs:
               override fun onListenerDisconnected(){ clear(); Widgets.refresh(this,Kind.MUSIC); super.onListenerDisconnected() }
               override fun onDestroy(){ clear(); super.onDestroy() }
           }
-          class OpenMusicActivity:Activity(){ override fun onCreate(state:Bundle?){ super.onCreate(state); try { val x=Music.choose(this); val launch=if(x!=null) packageManager.getLaunchIntentForPackage(x.packageName) else packageManager.getLaunchIntentForPackage(Music.YANDEX); if(!Music.allowed(this))startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) else if(x?.sessionActivity!=null)x.sessionActivity.send() else if(launch!=null)startActivity(launch) else Toast.makeText(this,"Открой музыкальное приложение",Toast.LENGTH_SHORT).show() }catch(_:Exception){ Toast.makeText(this,"Не удалось открыть плеер",Toast.LENGTH_SHORT).show() }; finish() } }
+          class OpenMusicActivity:Activity(){ override fun onCreate(state:Bundle?){ super.onCreate(state); try { val x=Music.choose(this); val session=x?.sessionActivity; val launch=if(x!=null) packageManager.getLaunchIntentForPackage(x.packageName) else packageManager.getLaunchIntentForPackage(Music.YANDEX); if(!Music.allowed(this))startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) else if(session!=null)session.send() else if(launch!=null)startActivity(launch) else Toast.makeText(this,"Открой музыкальное приложение",Toast.LENGTH_SHORT).show() }catch(_:Exception){ Toast.makeText(this,"Не удалось открыть плеер",Toast.LENGTH_SHORT).show() }; finish() } }
           AMOLED_FILE_3
           mkdir -p 'app/src/main/java/com/amoledwidgets/pixel'
           cat > 'app/src/main/java/com/amoledwidgets/pixel/Widgets.kt' <<'AMOLED_FILE_4'
