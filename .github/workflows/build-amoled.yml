@@ -1,0 +1,407 @@
+name: Build AMOLED Widgets
+"on":
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Create project from source
+        shell: bash
+        run: |
+          mkdir -p 'app'
+          cat > 'app/build.gradle.kts' <<'AMOLED_FILE_1'
+          plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+          android {
+              namespace = "com.amoledwidgets.pixel"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.amoledwidgets.pixel"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "0.1.0"
+              }
+              compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          AMOLED_FILE_1
+          mkdir -p 'app/src/main'
+          cat > 'app/src/main/AndroidManifest.xml' <<'AMOLED_FILE_2'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="AMOLED Widgets" android:icon="@drawable/ic_app" android:theme="@style/AppTheme" android:allowBackup="false" android:supportsRtl="true">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+                  </activity>
+                  <receiver android:name=".ClockWidget" android:label="Часы" android:exported="false">
+                      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+                      <meta-data android:name="android.appwidget.provider" android:resource="@xml/clock_info"/>
+                  </receiver>
+                  <receiver android:name=".BatteryWidget" android:label="Аккумулятор" android:exported="false">
+                      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+                      <meta-data android:name="android.appwidget.provider" android:resource="@xml/battery_info"/>
+                  </receiver>
+                  <receiver android:name=".RamWidget" android:label="ОЗУ" android:exported="false">
+                      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+                      <meta-data android:name="android.appwidget.provider" android:resource="@xml/ram_info"/>
+                  </receiver>
+                  <receiver android:name=".StorageWidget" android:label="Накопитель" android:exported="false">
+                      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+                      <meta-data android:name="android.appwidget.provider" android:resource="@xml/storage_info"/>
+                  </receiver>
+              </application>
+          </manifest>
+          AMOLED_FILE_2
+          mkdir -p 'app/src/main/java/com/amoledwidgets/pixel'
+          cat > 'app/src/main/java/com/amoledwidgets/pixel/MainActivity.kt' <<'AMOLED_FILE_3'
+          package com.amoledwidgets.pixel
+
+          import android.app.Activity
+          import android.appwidget.AppWidgetManager
+          import android.content.ComponentName
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.view.Gravity
+          import android.view.ViewGroup
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class MainActivity : Activity() {
+              private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
+              private fun text(value: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+                  text = value; textSize = size; setTextColor(color); includeFontPadding = false
+              }
+              private fun card() = GradientDrawable().apply {
+                  setColor(Color.BLACK); cornerRadius = dp(16).toFloat(); setStroke(dp(1), Color.rgb(48,48,48))
+              }
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; isFillViewport = true }
+                  val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(24),dp(20),dp(32)) }
+                  scroll.addView(column)
+                  fun add(view: android.view.View, top: Int = 0) {
+                      column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) })
+                  }
+                  add(text("AMOLED Widgets", 32f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) })
+                  add(text("Коллекция · 0.1.0", 14f, 0xFFAAAAAA.toInt()), 8)
+                  add(text("Выбери виджет для добавления на рабочий стол.", 16f, 0xFFBBBBBB.toInt()), 24)
+                  val manager = AppWidgetManager.getInstance(this)
+                  for ((name, detail, cls) in Widgets.providers) {
+                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = card(); setPadding(dp(16),dp(16),dp(16),dp(16)); isClickable = true; isFocusable = true; contentDescription = "Добавить $name" }
+                      val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(text(name, 19f)); addView(text(detail, 13f, 0xFFAAAAAA.toInt()), LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(5) }) }
+                      row.addView(labels, LinearLayout.LayoutParams(0,-2,1f))
+                      row.addView(text("+", 28f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(42), dp(44)))
+                      row.setOnClickListener {
+                          if (!manager.isRequestPinAppWidgetSupported || !manager.requestPinAppWidget(ComponentName(this, cls), null, null)) {
+                              Toast.makeText(this, "Зажми рабочий стол → Виджеты → AMOLED Widgets", Toast.LENGTH_LONG).show()
+                          }
+                      }
+                      add(row, 12)
+                  }
+                  val refresh = text("Обновить все виджеты", 16f).apply { gravity = Gravity.CENTER; background = card(); setPadding(dp(12),dp(16),dp(12),dp(16)); isClickable = true; isFocusable = true; setOnClickListener { Widgets.refreshAll(this@MainActivity); Toast.makeText(this@MainActivity, "Данные обновлены", Toast.LENGTH_SHORT).show() } }
+                  add(refresh, 24)
+                  add(text("Часы обновляются системно. Заряд и память — примерно раз в 30 минут (Android может отложить обновление), при нажатии на виджет и при открытии приложения. ОЗУ и накопитель показывают доступные приложению системные значения. ГБ = 10⁹ байт. Без рекламы, интернета и специальных разрешений.", 13f, 0xFFAAAAAA.toInt()), 18)
+                  setContentView(scroll)
+              }
+              override fun onResume() { super.onResume(); Widgets.refreshAll(this) }
+          }
+          AMOLED_FILE_3
+          mkdir -p 'app/src/main/java/com/amoledwidgets/pixel'
+          cat > 'app/src/main/java/com/amoledwidgets/pixel/Widgets.kt' <<'AMOLED_FILE_4'
+          package com.amoledwidgets.pixel
+
+          import android.app.ActivityManager
+          import android.app.PendingIntent
+          import android.appwidget.AppWidgetManager
+          import android.appwidget.AppWidgetProvider
+          import android.content.ComponentName
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.os.BatteryManager
+          import android.os.Environment
+          import android.os.StatFs
+          import android.widget.RemoteViews
+          import java.util.Locale
+          import kotlin.math.roundToInt
+
+          private const val REFRESH = "com.amoledwidgets.pixel.REFRESH"
+
+          internal enum class Kind(val layout: Int) {
+              CLOCK(R.layout.widget_clock), BATTERY(R.layout.widget_battery), RAM(R.layout.widget_ram), STORAGE(R.layout.widget_storage)
+          }
+
+          open class BaseWidget : AppWidgetProvider() {
+              private fun kind() = when (this) {
+                  is ClockWidget -> Kind.CLOCK
+                  is BatteryWidget -> Kind.BATTERY
+                  is RamWidget -> Kind.RAM
+                  else -> Kind.STORAGE
+              }
+              override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+                  ids.forEach { render(context, manager, it, kind(), javaClass) }
+              }
+              override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle) {
+                  render(context, manager, appWidgetId, kind(), javaClass)
+              }
+              override fun onReceive(context: Context, intent: Intent) {
+                  super.onReceive(context, intent)
+                  if (intent.action == REFRESH) {
+                      val manager = AppWidgetManager.getInstance(context)
+                      val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                      if (id in manager.getAppWidgetIds(ComponentName(context, javaClass))) {
+                          render(context, manager, id, kind(), javaClass)
+                      }
+                  }
+              }
+          }
+          class ClockWidget : BaseWidget()
+          class BatteryWidget : BaseWidget()
+          class RamWidget : BaseWidget()
+          class StorageWidget : BaseWidget()
+
+          internal object Widgets {
+              val providers = listOf(
+                  Triple("Часы", "Время и дата", ClockWidget::class.java),
+                  Triple("Аккумулятор", "Заряд, температура и состояние", BatteryWidget::class.java),
+                  Triple("ОЗУ", "Занято и доступно", RamWidget::class.java),
+                  Triple("Накопитель", "Занято и свободно", StorageWidget::class.java)
+              )
+              fun refreshAll(context: Context) {
+                  val manager = AppWidgetManager.getInstance(context)
+                  val types = listOf(Kind.CLOCK, Kind.BATTERY, Kind.RAM, Kind.STORAGE)
+                  providers.forEachIndexed { index, (_, _, cls) ->
+                      manager.getAppWidgetIds(ComponentName(context, cls)).forEach { render(context, manager, it, types[index], cls) }
+                  }
+              }
+          }
+
+          private data class Reading(val value: String, val detail: String, val percent: Int)
+          private fun gb(bytes: Long): String = String.format(Locale.forLanguageTag("ru-RU"), "%.1f", bytes / 1_000_000_000.0)
+          private fun usage(total: Long, available: Long): Reading {
+              if (total <= 0L) return Reading("—", "Нет данных", 0)
+              val free = available.coerceIn(0L, total)
+              val used = total - free
+              return Reading("${gb(used)} ГБ", "Своб. ${gb(free)} ГБ", (100.0 * used / total).roundToInt())
+          }
+          private fun battery(context: Context): Reading {
+              val data = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                  ?: return Reading("—%", "Нет данных", 0)
+              val level = data.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+              val scale = data.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+              val percent = if (level >= 0 && scale > 0) (100.0 * level / scale).roundToInt().coerceIn(0,100) else -1
+              val status = when (data.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+                  BatteryManager.BATTERY_STATUS_CHARGING -> "Зарядка"
+                  BatteryManager.BATTERY_STATUS_FULL -> "Заряжен"
+                  BatteryManager.BATTERY_STATUS_DISCHARGING -> "Разрядка"
+                  BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Не заряжается"
+                  else -> "—"
+              }
+              val t = data.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+              val temperature = if (t == Int.MIN_VALUE) "" else " · " + String.format(Locale.forLanguageTag("ru-RU"), "%.1f °C", t / 10.0)
+              return Reading(if (percent >= 0) "$percent%" else "—%", status + temperature, percent.coerceAtLeast(0))
+          }
+          private fun render(context: Context, manager: AppWidgetManager, id: Int, kind: Kind, cls: Class<*>) {
+              val views = RemoteViews(context.packageName, kind.layout)
+              if (kind == Kind.CLOCK) {
+                  val open = Intent(context, MainActivity::class.java)
+                  views.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+              } else {
+                  val reading = try {
+                      when (kind) {
+                          Kind.BATTERY -> battery(context)
+                          Kind.RAM -> {
+                              val info = ActivityManager.MemoryInfo()
+                              (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+                              usage(info.totalMem, info.availMem)
+                          }
+                          Kind.STORAGE -> {
+                              val stat = StatFs(Environment.getDataDirectory().absolutePath)
+                              usage(stat.totalBytes, stat.availableBytes)
+                          }
+                          else -> Reading("—", "Нет данных", 0)
+                      }
+                  } catch (_: Exception) { Reading("—", "Нет данных", 0) }
+                  views.setTextViewText(R.id.value, reading.value)
+                  views.setTextViewText(R.id.detail, reading.detail)
+                  views.setProgressBar(R.id.bar, 100, reading.percent, false)
+                  val refresh = Intent(context, cls).setAction(REFRESH).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                  views.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getBroadcast(context, id, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+              }
+              manager.updateAppWidget(id, views)
+          }
+          AMOLED_FILE_4
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_app.xml' <<'AMOLED_FILE_5'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48"><path android:fillColor="#000000" android:pathData="M0,0h48v48h-48z"/><path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:fillColor="#00000000" android:pathData="M10,10h12v12h-12z M26,10h12v12h-12z M10,26h12v12h-12z M26,26h12v12h-12z"/></vector>
+          AMOLED_FILE_5
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_battery.xml' <<'AMOLED_FILE_6'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M8,5h8v2h2v15h-12v-15h2z M9,9v10h6v-10z"/></vector>
+          AMOLED_FILE_6
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_ram.xml' <<'AMOLED_FILE_7'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M6,6h12v12h-12z M9,9h6v6h-6z M9,2v4 M15,2v4 M9,18v4 M15,18v4 M2,9h4 M2,15h4 M18,9h4 M18,15h4"/></vector>
+          AMOLED_FILE_7
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_storage.xml' <<'AMOLED_FILE_8'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M4,5h16v14h-16z M4,14h16 M7,16.5h2 M11,16.5h2"/></vector>
+          AMOLED_FILE_8
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/progress.xml' <<'AMOLED_FILE_9'
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:id="@android:id/background"><shape><solid android:color="#303030"/><corners android:radius="3dp"/></shape></item>
+              <item android:id="@android:id/progress"><clip><shape><solid android:color="#FFFFFF"/><corners android:radius="3dp"/></shape></clip></item>
+          </layer-list>
+          AMOLED_FILE_9
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/widget_bg.xml' <<'AMOLED_FILE_10'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#000000"/><corners android:radius="16dp"/><stroke android:width="1dp" android:color="#303030"/></shape>
+          AMOLED_FILE_10
+          mkdir -p 'app/src/main/res/layout'
+          cat > 'app/src/main/res/layout/widget_battery.xml' <<'AMOLED_FILE_11'
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+              <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                  <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_battery" android:contentDescription="Аккумулятор"/>
+                  <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="Аккумулятор" android:textSize="12sp" android:textColor="#B3B3B3" android:singleLine="true" android:ellipsize="end"/>
+              </LinearLayout>
+              <TextView android:id="@+id/value" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—%" android:textColor="#FFFFFF" android:textSize="30sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end"/>
+              <TextView android:id="@+id/detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#B3B3B3" android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false"/>
+              <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="6dp" android:max="100" android:progress="0" android:progressDrawable="@drawable/progress"/>
+          </LinearLayout>
+          AMOLED_FILE_11
+          mkdir -p 'app/src/main/res/layout'
+          cat > 'app/src/main/res/layout/widget_clock.xml' <<'AMOLED_FILE_12'
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="16dp" android:background="#000000">
+              <TextClock android:layout_width="match_parent" android:layout_height="wrap_content" android:format12Hour="EEE, d MMM" android:format24Hour="EEE, d MMM" android:textColor="#B3B3B3" android:textSize="14sp" android:singleLine="true"/>
+              <TextClock android:layout_width="match_parent" android:layout_height="wrap_content" android:format12Hour="hh:mm" android:format24Hour="HH:mm" android:textColor="#FFFFFF" android:textSize="42sp" android:fontFamily="sans-serif-light" android:includeFontPadding="false" android:singleLine="true"/>
+          </LinearLayout>
+          AMOLED_FILE_12
+          mkdir -p 'app/src/main/res/layout'
+          cat > 'app/src/main/res/layout/widget_ram.xml' <<'AMOLED_FILE_13'
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+              <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                  <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_ram" android:contentDescription="ОЗУ"/>
+                  <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="ОЗУ" android:textSize="12sp" android:textColor="#B3B3B3" android:singleLine="true" android:ellipsize="end"/>
+              </LinearLayout>
+              <TextView android:id="@+id/value" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="— ГБ" android:textColor="#FFFFFF" android:textSize="22sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end"/>
+              <TextView android:id="@+id/detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#B3B3B3" android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false"/>
+              <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="6dp" android:max="100" android:progress="0" android:progressDrawable="@drawable/progress"/>
+          </LinearLayout>
+          AMOLED_FILE_13
+          mkdir -p 'app/src/main/res/layout'
+          cat > 'app/src/main/res/layout/widget_storage.xml' <<'AMOLED_FILE_14'
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+              <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                  <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_storage" android:contentDescription="Накопитель"/>
+                  <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="Накопитель" android:textSize="12sp" android:textColor="#B3B3B3" android:singleLine="true" android:ellipsize="end"/>
+              </LinearLayout>
+              <TextView android:id="@+id/value" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="— ГБ" android:textColor="#FFFFFF" android:textSize="22sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end"/>
+              <TextView android:id="@+id/detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#B3B3B3" android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false"/>
+              <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="6dp" android:max="100" android:progress="0" android:progressDrawable="@drawable/progress"/>
+          </LinearLayout>
+          AMOLED_FILE_14
+          mkdir -p 'app/src/main/res/values'
+          cat > 'app/src/main/res/values/styles.xml' <<'AMOLED_FILE_15'
+          <resources>
+              <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:windowBackground">#000000</item>
+                  <item name="android:colorAccent">#FFFFFF</item>
+                  <item name="android:statusBarColor">#000000</item>
+                  <item name="android:navigationBarColor">#000000</item>
+                  <item name="android:windowLightStatusBar">false</item>
+                  <item name="android:windowLightNavigationBar">false</item>
+              </style>
+          </resources>
+          AMOLED_FILE_15
+          mkdir -p 'app/src/main/res/xml'
+          cat > 'app/src/main/res/xml/battery_info.xml' <<'AMOLED_FILE_16'
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="180dp" android:minHeight="100dp"
+              android:minResizeWidth="180dp" android:minResizeHeight="100dp"
+              android:targetCellWidth="3" android:targetCellHeight="2"
+              android:initialLayout="@layout/widget_battery" android:previewLayout="@layout/widget_battery"
+              android:updatePeriodMillis="1800000" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
+          AMOLED_FILE_16
+          mkdir -p 'app/src/main/res/xml'
+          cat > 'app/src/main/res/xml/clock_info.xml' <<'AMOLED_FILE_17'
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="180dp" android:minHeight="100dp"
+              android:minResizeWidth="180dp" android:minResizeHeight="100dp"
+              android:targetCellWidth="3" android:targetCellHeight="2"
+              android:initialLayout="@layout/widget_clock" android:previewLayout="@layout/widget_clock"
+              android:updatePeriodMillis="0" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
+          AMOLED_FILE_17
+          mkdir -p 'app/src/main/res/xml'
+          cat > 'app/src/main/res/xml/ram_info.xml' <<'AMOLED_FILE_18'
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="110dp" android:minHeight="100dp"
+              android:minResizeWidth="110dp" android:minResizeHeight="100dp"
+              android:targetCellWidth="2" android:targetCellHeight="2"
+              android:initialLayout="@layout/widget_ram" android:previewLayout="@layout/widget_ram"
+              android:updatePeriodMillis="1800000" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
+          AMOLED_FILE_18
+          mkdir -p 'app/src/main/res/xml'
+          cat > 'app/src/main/res/xml/storage_info.xml' <<'AMOLED_FILE_19'
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="110dp" android:minHeight="100dp"
+              android:minResizeWidth="110dp" android:minResizeHeight="100dp"
+              android:targetCellWidth="2" android:targetCellHeight="2"
+              android:initialLayout="@layout/widget_storage" android:previewLayout="@layout/widget_storage"
+              android:updatePeriodMillis="1800000" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
+          AMOLED_FILE_19
+          mkdir -p '.'
+          cat > 'build.gradle.kts' <<'AMOLED_FILE_20'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          AMOLED_FILE_20
+          mkdir -p '.'
+          cat > 'gradle.properties' <<'AMOLED_FILE_21'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          kotlin.code.style=official
+          AMOLED_FILE_21
+          mkdir -p '.'
+          cat > 'settings.gradle.kts' <<'AMOLED_FILE_22'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "AMOLED Widgets"
+          include(":app")
+          AMOLED_FILE_22
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK signature and name output
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p output
+          cp app/build/outputs/apk/debug/app-debug.apk output/AMOLED-Widgets-0.1.0.apk
+          (cd output && sha256sum AMOLED-Widgets-0.1.0.apk > SHA256.txt)
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMOLED-Widgets-0.1.0
+          path: output/*
+          if-no-files-found: error
