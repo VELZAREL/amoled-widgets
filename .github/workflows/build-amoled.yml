@@ -27,7 +27,7 @@ jobs:
           test -f amoled-source.zip || { echo '::error::Upload amoled-source.zip to the repository root.'; exit 1; }
           archive_sha=$(sha256sum amoled-source.zip | cut -d ' ' -f1)
           case "$archive_sha" in
-            dd3f9be349e4aa43ed45d410b0795fdc1ef2c6e2a8360de815f47c4c2c16adc0|bdc9c7ddca0e7dd4a6bf7bcc164a48be1e721ceb17a561d53c4bd7d40cd43ba4) ;;
+            dd3f9be349e4aa43ed45d410b0795fdc1ef2c6e2a8360de815f47c4c2c16adc0|bdc9c7ddca0e7dd4a6bf7bcc164a48be1e721ceb17a561d53c4bd7d40cd43ba4|d06e58b8a59ef6b0cb2590a1b27fe5472f1d46b18669dfdbb3bfec06f8028f14) ;;
             *) echo '::error::Unexpected source archive checksum.'; exit 1 ;;
           esac
           mkdir -p "$RUNNER_TEMP/amoled-project"
@@ -52,6 +52,17 @@ jobs:
           if fixed not in (0, 75):
               raise SystemExit(f'Unexpected number of corrected layouts: {fixed}')
           print(f'XML preflight passed; corrected {fixed} music layouts.')
+          source = Path(sys.argv[1]) / 'app/src/main/java/com/amoledwidgets/pixel/Widgets.kt'
+          original = b'ids(c,Kind.MUSIC).mapNotNull{id->val s=Style.load(c,id);if(!s.musicProgress)null else ProgressTarget(id,layout(Kind.MUSIC,variantFor(c,id)?:Variant.WIDE,s))}'
+          corrected = b'ids(c,Kind.MUSIC).asSequence().mapNotNull{id->val s=Style.load(c,id);if(!s.musicProgress)null else ProgressTarget(id,layout(Kind.MUSIC,variantFor(c,id)?:Variant.WIDE,s))}.toList()'
+          data = source.read_bytes()
+          if data.count(original) == 1 and corrected not in data:
+              source.write_bytes(data.replace(original, corrected))
+              print('Fixed IntArray progressTargets compilation error.')
+          elif data.count(corrected) == 1 and original not in data:
+              print('Kotlin progressTargets fix already present.')
+          else:
+              raise SystemExit('Unexpected progressTargets implementation; refusing unsafe replacement.')
           PYFIX
       - name: Set up Java
         uses: actions/setup-java@v4
