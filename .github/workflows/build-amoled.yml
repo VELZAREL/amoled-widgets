@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test -f amoled-source.zip || { echo '::error::Upload amoled-source.zip to the repository root.'; exit 1; }
           archive_sha=$(sha256sum amoled-source.zip | cut -d ' ' -f1)
-          test "$archive_sha" = "544bd032b213df113036a800a8b42ba65297d364350426336e7ebf6610c6b6e5" || { echo '::error::Upload the 3.1.1 amoled-source.zip before running this workflow.'; exit 1; }
+          [[ "$archive_sha" == "544bd032b213df113036a800a8b42ba65297d364350426336e7ebf6610c6b6e5" || "$archive_sha" == "511ed7be2dc83ad7fbac56146f159d7c6602f9ca596badfc4221fc042bfdc3ba" ]] || { echo '::error::Upload the 3.1.1 amoled-source.zip before running this workflow.'; exit 1; }
           mkdir -p "$RUNNER_TEMP/amoled-project"
           unzip -q amoled-source.zip -d "$RUNNER_TEMP/amoled-project"
           test -f "$RUNNER_TEMP/amoled-project/app/build.gradle.kts"
@@ -35,6 +35,16 @@ jobs:
           import sys, xml.etree.ElementTree as ET
           from pathlib import Path
           root=Path(sys.argv[1]) / 'app/src/main'
+          # Fix Kotlin nested class reference in the original 3.1.1 archive.
+          source=root/'java/com/amoledwidgets/pixel/MainActivity.kt'
+          code=source.read_bytes()
+          old=b'ScrollView.LayoutParams(-1,-2)'
+          new=b'FrameLayout.LayoutParams(-1,-2)'
+          if old in code:
+              assert code.count(old)==1, 'Unexpected source layout'
+              source.write_bytes(code.replace(old,new))
+          assert old not in source.read_bytes() and new in source.read_bytes()
+          print('3.1.1 bottom sheet LayoutParams fix verified.')
           ns='{http://schemas.android.com/apk/res/android}'
           for path in root.rglob('*.xml'):
               tree=ET.parse(path)
