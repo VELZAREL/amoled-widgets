@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test -f amoled-source.zip || { echo '::error::Upload amoled-source.zip to the repository root.'; exit 1; }
           archive_sha=$(sha256sum amoled-source.zip | cut -d ' ' -f1)
-          test "$archive_sha" = "5ee148d760a29c6e58cb2ea74db85573fcd3a794f080d4564476c66b11d26d93" || { echo '::error::Upload the 3.1 amoled-source.zip before running this workflow.'; exit 1; }
+          test "$archive_sha" = "544bd032b213df113036a800a8b42ba65297d364350426336e7ebf6610c6b6e5" || { echo '::error::Upload the 3.1.1 amoled-source.zip before running this workflow.'; exit 1; }
           mkdir -p "$RUNNER_TEMP/amoled-project"
           unzip -q amoled-source.zip -d "$RUNNER_TEMP/amoled-project"
           test -f "$RUNNER_TEMP/amoled-project/app/build.gradle.kts"
@@ -43,7 +43,7 @@ jobs:
           for path in (root/'res/layout').glob('music_*.xml'):
               ids={e.get(ns+'id','').split('/')[-1] for e in ET.parse(path).iter()}
               assert not {'bar','elapsed'} & ids, path
-          print('3.1 resource preflight passed.')
+          print('3.1.1 resource preflight passed.')
           PYVERIFY
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -81,13 +81,13 @@ jobs:
           TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
           "$TOOLS/zipalign" -P 16 -f 4 "$RUNNER_TEMP/amoled-project/app/build/outputs/apk/release/app-release-unsigned.apk" "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/amoled-signing.p12" --ks-type PKCS12 --ks-key-alias amoled --ks-pass pass:amoled-local-key --key-pass pass:amoled-local-key --out output/AMOLED-Widgets-3.1.apk "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/apksigner" verify --verbose --print-certs output/AMOLED-Widgets-3.1.apk | tee output/signature.txt
-          (cd output && sha256sum AMOLED-Widgets-3.1.apk > SHA256.txt)
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/amoled-signing.p12" --ks-type PKCS12 --ks-key-alias amoled --ks-pass pass:amoled-local-key --key-pass pass:amoled-local-key --out output/AMOLED-Widgets-3.1.1.apk "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs output/AMOLED-Widgets-3.1.1.apk | tee output/signature.txt
+          (cd output && sha256sum AMOLED-Widgets-3.1.1.apk > SHA256.txt)
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AMOLED-Widgets-3.1
+          name: AMOLED-Widgets-3.1.1
           path: output/*
           if-no-files-found: error
       - name: Remove temporary private key
